@@ -9,6 +9,12 @@
 
 ---
 
+> ⚠️ **v1 vs v2:** Sections 0–§15 below describe the original **v1** build
+> (SQLite + Chroma + local `sentence-transformers`). The current architecture is
+> **v2** — see the [**v2 Addendum**](#v2-addendum--cloud-db-recurring-tasks-deploy-ready)
+> at the end of this file, which supersedes any v1 mention of `memory/vector.py`,
+> Chroma, or local embeddings. v1 sections are kept for historical context.
+
 ## 0. Decisions locked (do not re-litigate)
 
 - **Scope this pass:** ship-sequence steps **1–7** (full v1 + weekly

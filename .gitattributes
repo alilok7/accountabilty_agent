@@ -1,0 +1,16 @@
+# Normalize line endings: store everything as LF in the repo, regardless of OS.
+# This makes the project behave identically on Windows, macOS, Linux, and CI,
+# and silences the "LF will be replaced by CRLF" warnings on Windows.
+* text=auto eol=lf
+
+# Explicitly LF for the code/text we ship.
+*.py        text eol=lf
+*.md        text eol=lf
+*.txt       text eol=lf
+*.env*      text eol=lf
+Dockerfile  text eol=lf
+
+# Treat common binaries as binary (never line-ending-converted).
+*.png binary
+*.jpg binary
+*.pdf binary

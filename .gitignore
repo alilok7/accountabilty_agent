@@ -22,9 +22,11 @@ AGENTS.md
 agent-status.md
 doe.md
 
-# --- Editor / OS ---
+# --- Editor / agent tooling / OS ---
 .idea/
 .vscode/
+.claude/
+.mcp.json
 .DS_Store
 Thumbs.db
 LEARNINGS.md
