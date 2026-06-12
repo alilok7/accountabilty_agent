@@ -594,6 +594,21 @@ pending-action flow (`kind=task`) → `scheduler.schedule_task` registers a
 **Config/secrets:** `DATABASE_URL` (Supabase pooler URI) + `EMBED_MODEL` required;
 DB_PATH/CHROMA_PATH removed.
 
-**Deploy-ready (hosting deferred):** `Dockerfile` (`python:3.11-slim`, long-polling
-worker). State is fully in Supabase, so the container is stateless/portable. Pick an
-always-on host later (avoid sleep-on-idle tiers — they break the scheduler).
+**Deploy-ready:** `Dockerfile` (`python:3.11-slim`, long-polling worker). State is
+fully in Supabase, so the container is stateless/portable. Avoid sleep-on-idle
+tiers — they break the in-process scheduler.
+
+**Status (2026-06-13):** v2 is complete, verified live against Supabase, published
+to the public repo `alilok7/accountabilty_agent`, and **running locally**
+(`https://t.me/ali_acccoach_bot`). Remaining: stand up a 24/7 host.
+
+**Hosting (in progress):**
+- **GitHub cannot host the bot** — Pages is static-only and Actions runs short jobs
+  (~6h cap), not a persistent poller. GitHub is the *code + deploy source* only.
+- **Genuinely $0-forever:** Oracle Cloud Always Free (a real VM; more setup) or any
+  always-on device you own. **Easiest (paid ~$5/mo):** Railway (deploy from GitHub).
+  Render free workers sleep (won't work); Fly.io ≈ $2–4/mo.
+- **Token strategy:** one bot, host-only — the host becomes the sole poller (same
+  token), stop running locally to avoid the Telegram 409 conflict.
+- Deliverables once host chosen: platform config (e.g. `fly.toml` / Railway service
+  / systemd unit + `.dockerignore`), env-var setup, and a step-by-step deploy guide.
