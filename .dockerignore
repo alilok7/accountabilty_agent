@@ -1,0 +1,17 @@
+# Keep the image minimal — only requirements.txt + accountability_agent/ are COPYd,
+# but this also protects against accidental wide COPYs in the future.
+.env
+.env.*
+data/
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.git/
+.gitignore
+.gitattributes
+.claude/
+.mcp.json
+*.md
+tools/
+doe.md

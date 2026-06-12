@@ -602,13 +602,21 @@ tiers — they break the in-process scheduler.
 to the public repo `alilok7/accountabilty_agent`, and **running locally**
 (`https://t.me/ali_acccoach_bot`). Remaining: stand up a 24/7 host.
 
-**Hosting (in progress):**
-- **GitHub cannot host the bot** — Pages is static-only and Actions runs short jobs
-  (~6h cap), not a persistent poller. GitHub is the *code + deploy source* only.
-- **Genuinely $0-forever:** Oracle Cloud Always Free (a real VM; more setup) or any
-  always-on device you own. **Easiest (paid ~$5/mo):** Railway (deploy from GitHub).
-  Render free workers sleep (won't work); Fly.io ≈ $2–4/mo.
-- **Token strategy:** one bot, host-only — the host becomes the sole poller (same
-  token), stop running locally to avoid the Telegram 409 conflict.
-- Deliverables once host chosen: platform config (e.g. `fly.toml` / Railway service
-  / systemd unit + `.dockerignore`), env-var setup, and a step-by-step deploy guide.
+**Hosting — ✅ DEPLOYED (2026-06-13): AWS EC2, 24/7.**
+- **Host:** EC2 `t3.micro`, us-east-1, Ubuntu 24.04, on the AWS free plan
+  (~$100 credits ≈ 6 months; free plan cannot be charged). Provisioned via `boto3`
+  (key pair import, SSH-only security group, 15 GB gp3) with a temporary IAM key.
+- **Runtime:** Docker — `docker run -d --name telebot --restart unless-stopped
+  --env-file .env telebot`. Docker enabled at boot; 1 GB swap added.
+  **Reboot-tested:** instance reboot → container auto-recovers and resumes polling.
+- **Networking fix:** Supabase's direct host is IPv6-only → from the IPv4-only VPC
+  use the **session pooler** (`postgres.<ref>@aws-1-ap-southeast-1.pooler.supabase.com:5432`).
+- **Secrets:** `.env` scp'd to the server (chmod 600), injected at runtime; verified
+  **not** baked into the image. `.dockerignore` added as defense-in-depth.
+- **Token strategy:** one bot, host-only — local instance stopped (Telegram 409 rule).
+- **Verified from the server:** Gemini completion, 768-dim embeddings, Postgres via
+  pooler, Telegram getUpdates 200s, daily job 09:30 Asia/Kolkata + weekly Sun 18:00.
+- **Migration path** (when AWS free ends): GCP always-free `e2-micro` — stateless
+  redeploy (~10 min): install Docker, clone repo, scp `.env`, same `docker run`.
+- (Context kept: GitHub can't host a persistent process; Render free sleeps;
+  Railway ≈ $5/mo; Oracle signup failed for this user.)

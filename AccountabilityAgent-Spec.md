@@ -25,7 +25,7 @@ A proactive, memory-driven accountability coach. Single user (you). Strict mento
 **Added in v2:**
 - **External cloud database** — Supabase Postgres + pgvector (replaces local SQLite + Chroma); memory is machine-independent and the bot is deploy-ready for 24/7 hosting.
 - **General recurring tasks** — the user can ask in plain English for any repeating delivery (e.g. "5 vocab words in sentences every day at 8am"); the agent confirms, schedules, and delivers it, surviving restarts. (This supersedes the original "no personal-assistant breadth / vocab is dead" line — it is now an explicit, scoped feature.)
-- **24/7 hosting** — the app is stateless (all state in Supabase) and containerized (`Dockerfile`), so it can run on an always-on host independent of any laptop. *Status: v2 is built, verified live, published, and running; an always-on host is being set up. GitHub itself cannot host the running process (static/short-job only) — it is the code + deploy source.*
+- **24/7 hosting** — the app is stateless (all state in Supabase) and containerized (`Dockerfile`), so it can run on an always-on host independent of any laptop. *Status: ✅ **deployed and running 24/7** on AWS EC2 (t3.micro, Docker with auto-restart, reboot-tested) as of 2026-06-13. The local machine is no longer required. See IMPLEMENTATION_PLAN v2 addendum for the deployment record.*
 
 ## Conversation & input design (how it must *feel*)
 
