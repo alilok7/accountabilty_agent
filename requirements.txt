@@ -1,0 +1,10 @@
+# Accountability Agent — v2 dependencies
+# Surface
+python-telegram-bot[job-queue]==21.6
+# LLM brain + embeddings (provider-agnostic; Gemini is the free default)
+google-genai==2.8.0
+# Cloud memory: Postgres + pgvector (structured + semantic memory in one DB)
+psycopg[binary]==3.3.4
+pgvector==0.4.2
+# Config
+python-dotenv==1.0.1

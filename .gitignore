@@ -1,0 +1,30 @@
+# --- Secrets (NEVER commit) ---
+.env
+.env.*
+!.env.example
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+
+# --- Local runtime data / model caches (legacy v1 local stores) ---
+data/
+.cache/
+
+# --- Internal agent-runtime / working docs (not part of the public project) ---
+CLAUDE.md
+GEMINI.md
+AGENTS.md
+agent-status.md
+doe.md
+
+# --- Editor / OS ---
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+LEARNINGS.md
