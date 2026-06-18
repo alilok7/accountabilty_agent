@@ -21,6 +21,8 @@ GEMINI.md
 AGENTS.md
 agent-status.md
 doe.md
+Prompt Contracts.md
+Reverse Prompting.md
 
 # --- Editor / agent tooling / OS ---
 .idea/
