@@ -207,7 +207,13 @@ async def cmd_tasks(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         lines = ["🔁 Your recurring tasks:\n"]
         for t in tasks:
             lines.append(f"  • #{t['id']} — {t['description']} (daily at {t['schedule_time']})")
+            adj = (t.get("adjustments") or "").strip()
+            if adj:
+                for note in adj.splitlines():
+                    if note.strip():
+                        lines.append(f"      ↳ {note.strip()}")
         lines.append("\nCancel one with: /tasks cancel <id>")
+        lines.append("Tune one just by telling me, e.g. \"make the vocab sentences simpler\".")
         await update.message.reply_text("\n".join(lines))
     finally:
         conn.close()
@@ -224,29 +230,9 @@ async def cmd_checkin(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
             await update.message.reply_text("Complete onboarding first with /start.")
             return
 
-        from .memory.store import recent_episodic
-        from .persona import ACCOUNTABILITY_SYSTEM
+        from .scheduler import generate_checkin_text
 
-        recent = recent_episodic(conn, days=3, types=["commitment", "action_report", "excuse"], limit=10)
-        memory_context = ""
-        if recent:
-            memory_context = "\n\nRecent activity:\n"
-            for entry in recent:
-                ts = (entry.get("timestamp") or "")[:10]
-                memory_context += f'- [{ts}] ({entry["type"]}) {entry["content"]}\n'
-
-        goals = profile.get("goals", "their goals")
-        if isinstance(goals, list):
-            goals = ", ".join(goals)
-
-        checkin_prompt = f"""Generate a brief daily check-in message (2-3 sentences max).
-The user's goal: {goals}
-{memory_context}
-
-Reference specific recent commitments or actions. Ask what they're doing today.
-Be direct, not chatty."""
-
-        reply = _llm.complete(system=ACCOUNTABILITY_SYSTEM, messages=[{"role": "user", "content": checkin_prompt}])
+        reply = generate_checkin_text(conn, _llm)
         await update.message.reply_text(f"⏰ Daily check-in\n\n{reply}")
     finally:
         conn.close()

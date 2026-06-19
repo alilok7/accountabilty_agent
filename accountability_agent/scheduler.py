@@ -14,17 +14,27 @@ from zoneinfo import ZoneInfo
 
 from telegram.ext import Application, ContextTypes
 
+from datetime import datetime, timezone
+
 from .consolidate import run as run_consolidation
 from .memory.db import connect
 from .memory.store import (
     active_tasks,
+    add_episodic,
+    days_since_last_user_message,
     get_profile,
     get_task,
     mark_task_run,
     recent_episodic,
+    recent_task_outputs,
 )
-from .llm import get_client
-from .persona import ACCOUNTABILITY_SYSTEM, TASK_RUN_SYSTEM, build_task_run_prompt
+from .llm import LLMClient, get_client
+from .persona import (
+    CHECKIN_SYSTEM,
+    TASK_RUN_SYSTEM,
+    build_checkin_prompt,
+    build_task_run_prompt,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -88,6 +98,32 @@ def schedule_task(application: Application, settings, task: dict) -> None:
 # Job callbacks
 # ---------------------------------------------------------------------------
 
+def generate_checkin_text(conn, llm: LLMClient) -> str:
+    """Build a silence-aware daily check-in. Shared by the scheduled job and the
+    /checkin command so both behave identically.
+
+    Reads how many days it's been since the user last said anything and adapts the
+    tone — from a light nudge to a pointed "it's been N days, are you even doing this?".
+    """
+    profile = get_profile(conn)
+    recent = recent_episodic(conn, days=7, types=["commitment", "action_report", "excuse"], limit=10)
+    memory_context = ""
+    if recent:
+        memory_context = "\nRecent activity:\n"
+        for entry in recent:
+            ts = (entry.get("timestamp") or "")[:10]
+            memory_context += f'- [{ts}] ({entry["type"]}) {entry["content"]}\n'
+
+    goals = (profile or {}).get("goals", "their goals")
+    if isinstance(goals, list):
+        goals = ", ".join(goals)
+
+    days_silent = days_since_last_user_message(conn)
+    today_str = datetime.now(timezone.utc).strftime("%A, %d %B %Y")
+    prompt = build_checkin_prompt(goals, memory_context, days_silent, today_str)
+    return llm.complete(system=CHECKIN_SYSTEM, messages=[{"role": "user", "content": prompt}])
+
+
 async def daily_checkin(context: ContextTypes.DEFAULT_TYPE) -> None:
     settings = context.job.data["settings"]
     conn = connect(settings.database_url)
@@ -97,27 +133,8 @@ async def daily_checkin(context: ContextTypes.DEFAULT_TYPE) -> None:
             logger.info("Daily check-in skipped: onboarding incomplete or no chat_id.")
             return
 
-        recent = recent_episodic(conn, days=3, types=["commitment", "action_report", "excuse"], limit=10)
         llm = get_client(settings)
-        memory_context = ""
-        if recent:
-            memory_context = "\n\nRecent activity:\n"
-            for entry in recent:
-                ts = (entry.get("timestamp") or "")[:10]
-                memory_context += f'- [{ts}] ({entry["type"]}) {entry["content"]}\n'
-
-        goals = profile.get("goals", "their goals")
-        if isinstance(goals, list):
-            goals = ", ".join(goals)
-
-        checkin_prompt = f"""Generate a brief daily check-in message (2-3 sentences max).
-The user's goal: {goals}
-{memory_context}
-
-Reference specific recent commitments or actions. Ask what they're doing today.
-Be direct, not chatty. This is a push notification — keep it punchy."""
-
-        reply = llm.complete(system=ACCOUNTABILITY_SYSTEM, messages=[{"role": "user", "content": checkin_prompt}])
+        reply = generate_checkin_text(conn, llm)
         await context.bot.send_message(chat_id=profile["chat_id"], text=f"⏰ Daily check-in\n\n{reply}")
         logger.info("Daily check-in sent to chat %s", profile["chat_id"])
     except Exception as e:
@@ -159,14 +176,31 @@ async def run_task(context: ContextTypes.DEFAULT_TYPE) -> None:
             logger.info("Task #%s skipped: no chat_id.", task_id)
             return
 
+        # Pull what we've already sent (so we don't repeat) and the user's standing
+        # adjustments (chat feedback like "use simpler sentences"), plus today's date.
+        recent_outputs = recent_task_outputs(conn, task_id, limit=30)
+        today_str = datetime.now(timezone.utc).strftime("%A, %d %B %Y")
+        day_number = (task.get("run_count") or 0) + 1
+
         llm = get_client(settings)
         content = llm.complete(
             system=TASK_RUN_SYSTEM,
-            messages=[{"role": "user", "content": build_task_run_prompt(task["description"], task["prompt"])}],
+            messages=[{"role": "user", "content": build_task_run_prompt(
+                description=task["description"],
+                prompt=task["prompt"],
+                adjustments=task.get("adjustments") or "",
+                recent_outputs=recent_outputs,
+                today_str=today_str,
+                day_number=day_number,
+            )}],
         )
         await context.bot.send_message(chat_id=profile["chat_id"], text=content)
+        # Record what we sent so future runs can avoid repeating it. embed=False:
+        # task output shouldn't pollute semantic recall or burn embedding quota.
+        add_episodic(conn, type_="task_output", content=content,
+                     tags=[f"task:{task_id}"], importance=0.1, embed=False)
         mark_task_run(conn, task_id)
-        logger.info("Task #%s '%s' delivered.", task_id, task.get("description"))
+        logger.info("Task #%s '%s' delivered (day #%d).", task_id, task.get("description"), day_number)
     except Exception as e:
         logger.error("Task #%s failed: %s", task_id, e, exc_info=True)
     finally:

@@ -13,7 +13,11 @@ import logging
 import re
 
 from .llm import LLMClient
-from .persona import TASK_EXTRACT_SYSTEM
+from .persona import (
+    TASK_EXTRACT_SYSTEM,
+    TASK_FEEDBACK_SYSTEM,
+    build_task_feedback_prompt,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -43,6 +47,50 @@ def detect_task_intent(llm: LLMClient, text: str) -> dict | None:
     result.setdefault("days", "daily")
     result.setdefault("description", "your daily task")
     return result
+
+# Cheap pre-filter: only run the (LLM) feedback detector when the message looks
+# like it's tuning how something is produced — keeps normal messages cheap.
+_FEEDBACK_HINT = re.compile(
+    r"\b(simpl\w*|easier|easy|harder|hard|difficult|too\s+\w+|shorter|longer|"
+    r"repeat\w*|same|different|vary|change|instead|less|more|add|include|"
+    r"stop|don'?t|boring|complex|complicated|advanced|basic)\b",
+    re.IGNORECASE,
+)
+
+
+def looks_like_task_feedback(text: str) -> bool:
+    """Cheap regex pre-filter before paying for the LLM feedback detector."""
+    return bool(_FEEDBACK_HINT.search(text))
+
+
+def detect_task_feedback(llm: LLMClient, text: str, tasks: list[dict]) -> dict | None:
+    """Detect whether *text* is a standing instruction to change how a recurring
+    task is produced. Returns {"task_id": int, "adjustment": str} or None.
+
+    `tasks` is the list of active tasks (so the LLM can attribute the feedback).
+    """
+    if not tasks:
+        return None
+    result = llm.complete_json(
+        system=TASK_FEEDBACK_SYSTEM,
+        prompt=build_task_feedback_prompt(tasks, text),
+    )
+    if not result or not result.get("is_feedback"):
+        return None
+    adjustment = str(result.get("adjustment") or "").strip()
+    if not adjustment:
+        return None
+
+    task_id = result.get("task_id")
+    valid_ids = {t["id"] for t in tasks}
+    if task_id not in valid_ids:
+        # Fall back to the single task if there's only one; otherwise give up.
+        if len(tasks) == 1:
+            task_id = tasks[0]["id"]
+        else:
+            return None
+    return {"task_id": task_id, "adjustment": adjustment}
+
 
 CLASSIFY_SYSTEM = """You are a message classifier for an accountability coach bot.
 Classify the user's message into exactly ONE of these types:

@@ -12,6 +12,14 @@ into the system prompt so the LLM has full context.
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
+
+
+def _today_str() -> str:
+    """Human-readable current date, e.g. 'Friday, 19 June 2026'."""
+    return datetime.now(timezone.utc).strftime("%A, %d %B %Y")
+
+
 # ---------------------------------------------------------------------------
 # Core persona prompts
 # ---------------------------------------------------------------------------
@@ -157,6 +165,7 @@ def build_coach_prompt(
 
     system_with_context = f"""{system}
 
+TODAY'S DATE: {_today_str()}
 USER'S GOAL: {goals}
 CURRENT STATS: {stats}
 SCHEDULE/PLAN: {schedule}
@@ -200,12 +209,132 @@ If is_task is false, the other fields may be empty."""
 
 
 TASK_RUN_SYSTEM = """You are fulfilling a user's standing daily request. Produce ONLY the requested content,
-cleanly formatted and ready to read. Be helpful and concise. Do not add coaching commentary unless asked."""
+cleanly formatted and ready to read. Be helpful and concise. Do not add coaching commentary unless asked.
+
+HARD RULES:
+- You will be shown what you ALREADY sent on previous days. NEVER repeat any of that
+  content — not the same items, not the same example sentences, not the same phrasing.
+  Each day must be genuinely fresh.
+- You will be shown the user's STANDING ADJUSTMENTS — instructions they gave you in chat
+  about how they want this content (e.g. "use simpler sentences", "harder words").
+  Treat these as binding. Follow ALL of them, every day, without being reminded.
+- Today's date is given so your content can be timely and so you never feel stale or repetitive."""
 
 
-def build_task_run_prompt(description: str, prompt: str) -> str:
-    """Prompt used when a recurring task fires to generate its content."""
-    return f"Daily task: {description}\n\nInstruction: {prompt}\n\nProduce today's content now."
+def build_task_run_prompt(
+    description: str,
+    prompt: str,
+    adjustments: str = "",
+    recent_outputs: list[str] | None = None,
+    today_str: str = "",
+    day_number: int | None = None,
+) -> str:
+    """Prompt used when a recurring task fires to generate its content.
+
+    Injects (1) today's date, (2) which day-number of the streak this is,
+    (3) the user's standing adjustments, and (4) everything already sent — so the
+    model can stay fresh, follow chat feedback, and never repeat itself.
+    """
+    parts = [f"Daily task: {description}", f"Base instruction: {prompt}"]
+
+    if today_str:
+        day_line = f"Today is {today_str}."
+        if day_number:
+            day_line += f" This is day #{day_number} of this daily task."
+        parts.append(day_line)
+
+    if adjustments and adjustments.strip():
+        parts.append(
+            "STANDING ADJUSTMENTS from the user (follow ALL of these every day):\n"
+            + adjustments.strip()
+        )
+
+    if recent_outputs:
+        joined = "\n\n---\n".join(recent_outputs)
+        parts.append(
+            "You have ALREADY sent the following on previous days. Do NOT repeat any of "
+            "this content, examples, or sentence patterns:\n\n" + joined
+        )
+
+    parts.append("Produce today's content now — fresh, and obeying every adjustment above.")
+    return "\n\n".join(parts)
+
+
+# ---------------------------------------------------------------------------
+# Daily check-in (silence-aware)
+# ---------------------------------------------------------------------------
+
+CHECKIN_SYSTEM = """You are an ACCOUNTABILITY COACH sending a proactive daily check-in — the user did NOT
+message you first; you are reaching out to THEM.
+
+RULES:
+- Be DIRECT and human, like a real coach texting them. 2-3 sentences max.
+- You are told how many days it's been since the user last said ANYTHING to you. USE this:
+  - Active recently (0-1 days): reference what they last reported and ask about today.
+  - Quiet a few days (2-4): call it out plainly — note the silence, ask if they're still on it.
+  - Long silence (5+ days): be pointed. Name the exact number of days. Ask if they're even
+    still doing this, or if they've quietly given up. Challenge them to respond.
+- Never send the same generic 'what are you doing today?' every day. Vary it. React to the gap.
+- Never be cruel — be the coach who noticed they went quiet and actually cares."""
+
+
+def build_checkin_prompt(
+    goals: str,
+    memory_context: str,
+    days_silent: int | None,
+    today_str: str,
+) -> str:
+    """Build the user-turn prompt for a proactive daily check-in."""
+    if days_silent is None:
+        silence_line = "The user has never reported anything yet — this may be your first nudge."
+    elif days_silent == 0:
+        silence_line = "The user messaged you today already — keep it light and forward-looking."
+    elif days_silent == 1:
+        silence_line = "It has been 1 day since the user last messaged you."
+    else:
+        silence_line = f"It has been {days_silent} days since the user last messaged you. Call this out."
+
+    return f"""Today is {today_str}.
+{silence_line}
+
+The user's goal: {goals}
+{memory_context}
+
+Write the check-in now. Reference their actual recent activity if there is any, and adapt your
+tone to how long they've been silent (see the rules). Keep it to 2-3 punchy sentences."""
+
+
+TASK_FEEDBACK_SYSTEM = """You decide whether a user's message is FEEDBACK about how one of their existing
+recurring daily tasks should be produced — a standing instruction to change its style, difficulty,
+length, format, or content going forward.
+
+Examples that ARE task feedback:
+- "make the sentences simpler" / "use easier words"
+- "the vocab is too hard, dial it back"
+- "give me longer examples" / "add the meaning in Hindi too"
+- "stop repeating the same words"
+
+Examples that are NOT task feedback (normal accountability chat):
+- "I went to the gym today"
+- "I'll study tomorrow"
+- "give me 5 vocab words every day at 8am"  (this CREATES a task, it's not feedback)
+
+You are given the list of the user's active tasks. Respond with ONLY a JSON object:
+{
+  "is_feedback": true|false,
+  "task_id": <the id of the task this feedback applies to, or null if unclear>,
+  "adjustment": "<the standing instruction to save, rephrased as a clear directive, e.g. 'Use simpler sentences and easier, more common words.'>"
+}
+If there is exactly one active task and the message is feedback, use that task's id.
+If is_feedback is false, the other fields may be null."""
+
+
+def build_task_feedback_prompt(tasks: list[dict], user_text: str) -> str:
+    """User-turn prompt listing active tasks so the LLM can attribute feedback."""
+    listing = "\n".join(
+        f'- id {t["id"]}: {t.get("description", "(task)")}' for t in tasks
+    ) or "(none)"
+    return f"Active tasks:\n{listing}\n\nThe user just said:\n\"{user_text}\""
 
 
 def get_media_prompt(caption: str | None = None) -> str:

@@ -19,11 +19,18 @@ import re
 
 import psycopg
 
-from .classify import classify_message, detect_task_intent
+from .classify import (
+    classify_message,
+    detect_task_feedback,
+    detect_task_intent,
+    looks_like_task_feedback,
+)
 from .llm import LLMClient
 from .memory.store import (
+    active_tasks,
     add_episodic,
     add_task,
+    append_task_adjustment,
     get_pending_action,
     get_profile,
     recent_episodic,
@@ -162,6 +169,24 @@ async def handle_user_message(
                 f"Got it — \"{intent.get('description', 'that')}\" every day at "
                 f"{intent['schedule_time']}. Want me to set that up? (yes/no)"
             )
+
+    # 2b. Chat-driven tuning of an existing recurring task?
+    #     e.g. "make the vocab sentences simpler", "stop repeating words".
+    #     Persisted to the task so it applies every day, not just once.
+    if looks_like_task_feedback(text):
+        tasks = active_tasks(conn)
+        if tasks:
+            fb = detect_task_feedback(llm, text, tasks)
+            if fb:
+                append_task_adjustment(conn, fb["task_id"], fb["adjustment"])
+                add_episodic(conn, type_="agent_message",
+                             content=f"(task #{fb['task_id']} adjustment saved: {fb['adjustment']})",
+                             importance=0.2, embed=False)
+                logger.info("Task #%s adjustment saved: %s", fb["task_id"], fb["adjustment"])
+                return (
+                    f"Got it — from now on: {fb['adjustment']} "
+                    f"I'll apply that to every future delivery, starting with the next one."
+                )
 
     # 3. Journal mode — store without judgment
     if profile.get("mode") == "journal":

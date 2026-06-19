@@ -68,8 +68,16 @@ CREATE TABLE IF NOT EXISTS tasks (
     timezone      TEXT,
     active        BOOLEAN     DEFAULT TRUE,
     last_run      TIMESTAMPTZ,
+    run_count     INTEGER     DEFAULT 0,
+    adjustments   TEXT        DEFAULT '',
     created_at    TIMESTAMPTZ NOT NULL
 );
+
+-- Migrations for databases created before these columns existed. ADD COLUMN
+-- IF NOT EXISTS is a no-op when the column is already present, so this is safe
+-- to run on every startup.
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS run_count   INTEGER DEFAULT 0;
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS adjustments TEXT    DEFAULT '';
 """
 
 
